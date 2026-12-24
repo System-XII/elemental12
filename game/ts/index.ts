@@ -6,13 +6,14 @@ import { fetchWithProgress } from '../../shared/fetch-progress';
 import { connectApi } from './api';
 import { ElementalLoadingUi } from '../../shared/elem';
 import { createLoadingUi } from './loading';
-import { getActiveServer, installDefaultServers, setActiveServer } from './server-manager';
+import { getActiveServer, installDefaultServers, loadServerConfig } from './server-manager';
+import { applyRequestedServer, startBridge, syncDarkMode } from './e12-bridge';
 import { getNextMusic, loadSounds, playMusicTrack, playSound } from './audio';
 import { AlertDialog } from './dialog';
 import { getConfigBoolean } from './savefile';
 import { Howler } from 'howler';
 import { setWorkerRegistration } from './service-worker';
-import marked from 'marked';
+import { marked } from 'marked';
 
 declare const $production: string;
 declare const $version: string;
@@ -117,6 +118,7 @@ async function boot(MenuAPI: MenuAPI) {
         ...[
           '/elemental.js?v=' + MenuAPI.cache,
           '/',
+          '/play',
           '/logo.svg',
           '/air.svg',
           '/earth.svg',
@@ -136,7 +138,17 @@ async function boot(MenuAPI: MenuAPI) {
           '/changelog.md',
           '/chrome-bypass.mp3',
         ].map(async (url, i, a) => {
-          await cache.add(url);
+          // Fetch fresh copies and store only complete (200) responses. Firefox can hand
+          // cache.add() a partial 206 response for media the page is already playing, which
+          // used to throw and stop the game from starting. A file that cannot be cached is
+          // skipped: it is only needed for offline play.
+          try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (res.status === 200) await cache.put(url, res);
+            else console.warn(`[cache] skipped ${url}: HTTP ${res.status}`);
+          } catch (error) {
+            console.warn(`[cache] skipped ${url}:`, error);
+          }
           count++;
           ui.status('Downloading Game Files', count/(a.length));
         }),
@@ -166,10 +178,14 @@ async function boot(MenuAPI: MenuAPI) {
   }
 
   ui.status('Loading Servers', 0);
+  await loadServerConfig();
   await installDefaultServers();
+  ui.status('Loading Servers', 0.6);
+  await applyRequestedServer();
   ui.status('Loading Servers', 0.8);
   const initialServer = await getActiveServer();
   ui.status('Loading Themes', 0);
+  syncDarkMode();
   await updateMountedCss();
 
   if (failedUpdateApply) {
@@ -191,17 +207,27 @@ async function boot(MenuAPI: MenuAPI) {
   ui.status('Loading API', 0);
 
   await connectApi(initialServer.baseUrl, null, ui as ElementalLoadingUi)
+  startBridge(connectApi);
   
   'dispose' in ui && ui.dispose();
 
   localStorage.cache = MenuAPI.cache;
 
-  while (Howler.ctx.state === 'suspended') {
-    await AlertDialog({
-      title: 'Autoplay Disabled',
-      text: 'Click OK on this dialog to enable audio autoplay. [Learn More](/chrome_autoplay)',
-    });
-    await delay(350);
+  // Browsers (Firefox especially) keep audio paused in a new window until the player
+  // interacts with it. Start the game straight away and switch sound on at the first click
+  // or key press, instead of blocking on a dialog that can loop forever when no audio
+  // device is available.
+  if (Howler.ctx && Howler.ctx.state === 'suspended') {
+    const unlock = () => {
+      Howler.ctx.resume().then(() => {
+        if (Howler.ctx.state === 'running') {
+          window.removeEventListener('pointerdown', unlock, true);
+          window.removeEventListener('keydown', unlock, true);
+        }
+      }).catch(() => {});
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
   }
 
   MenuAPI.showGame && MenuAPI.showGame();
@@ -217,31 +243,10 @@ async function boot(MenuAPI: MenuAPI) {
   }
   playMusicTrack(getNextMusic());
 
-  if (await caches.has('monaco_editor')) {
-    caches.delete('monaco_editor');
-  }
-  if (await caches.has('secondary_cache')) {
-    caches.delete('secondary_cache');
-  }
-
-  if(!await caches.has('secondary_cache_v2')) {
-    const monacoCache = await caches.open('secondary_cache_v2');
-
-    Promise.all(require('../../monaco-editor-files.json').files.map(x => `/vs/${x}`).concat('/p5.min.js')
-      .map(async (url, i, a) => {
-        await monacoCache.add(url);
-        if (url === '/p5.min.js') {
-          const p5tag = document.createElement('script');
-          p5tag.src = '/p5.min.js';
-          p5tag.async = true;
-          document.head.appendChild(p5tag);
-        }
-      }))
-  } else {
-    const p5tag = document.createElement('script');
-    p5tag.src = '/p5.min.js';
-    p5tag.async = true;
-    document.head.appendChild(p5tag);
+  // Older builds pre-downloaded the Monaco editor and p5 on every launch. They are now
+  // loaded on demand (theme editor / tree view / p5 backgrounds), so drop those caches.
+  for (const old of ['monaco_editor', 'secondary_cache', 'secondary_cache_v2']) {
+    if (await caches.has(old)) caches.delete(old);
   }
 }
 async function kill() {

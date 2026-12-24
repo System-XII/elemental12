@@ -1,8 +1,9 @@
 import { AlertDialog, ConfirmDialog } from "./dialog";
 import { installTheme, ThemeEntry } from "./theme";
 import { connectApi, getSupportedServerTypes } from './api';
-import { resolve } from 'url';
-import { version } from "../../package.json";
+import { resolve } from '../../shared/url-resolve';
+declare const $version: string;
+const version = $version;
 import { installServer } from "./savefile";
 import { capitalize } from "@reverse/string";
 import { THEME_VERSION } from "./theme-version";
@@ -10,13 +11,10 @@ import { createLoadingUi } from "./loading";
 
 export type DLCType = 'theme' | 'pack' | 'server';
 
-const corsAnywhereBaseUrl = 'https://proxy.elemental4.net/';
+// Older builds retried failed requests through a public CORS proxy (proxy.elemental4.net),
+// which no longer exists. Servers must send CORS headers themselves (Elemental 12 servers do).
 async function fetchCorsAnywhere(url: string, options?: RequestInit) {
-  try {
-    return { cors: true, response: await fetch(url, options) };
-  } catch (error) {
-    return { cors: false, response: await fetch(corsAnywhereBaseUrl + url, options) };
-  }
+  return { cors: true, response: await fetch(url, options) };
 }
 
 export async function addDLCByUrl(url: string, intendedType: DLCType, isBuiltIn = false): Promise<ThemeEntry | object | null> {

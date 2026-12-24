@@ -1,3 +1,36 @@
+## Elemental 12.0.0 (2026-12-23) — forked by System XII
+### Home screen
+- New home screen with a server list, scoreboard and newest elements
+- The game now opens in its own pop-out window
+- Light, dark and automatic colour themes (also applied in the game)
+- Add any Elemental 12, Elemental 7 or Elemental 4 server from the home screen
+- Singleplayer works again, fully offline: pick Elemental 2, the Elemental 3 archive, Melecie's Magic, The Shade Pack or Freeplay on the home screen, and invent your own elements for missing combinations
+
+### Servers
+- Servers now store their data in Postgres; each server has its own database
+- Two servers out of the box: Normal (suggestions are voted in) and Anarchy (suggestions are added instantly)
+- New admin client for server settings, elements, combinations, players and suggestions
+- Still compatible with Elemental 4 and Elemental 7 clients
+- Every service (web client, each game server, admin) runs on its own port over plain HTTP, ready for a reverse proxy
+- Docker image and docker compose file; `npm run start:all` starts everything from config files
+
+### Engine
+- Much smaller download: legacy server adapters, p5 and the theme editor load only when needed
+- Removed analytics and the old public CORS proxy
+- Updated build tools and dependencies
+
+## Elemental 7.3.2 (2021-12-03)
+## Nv7's Singleplayer
+- Login system updated
+- Pack downloading fixed
+
+## Elemental 7.3.1 (2021-12-03)
+- Nv7haven is back!
+
+## Elemental 7.3.0 (2021-09-06)
+### Nv7's Anarchy
+- There is now Nv7's Anarchy!
+
 ## Elemental 7.2.1 (2021-08-09)
 ### Engine
 - Heavily optimize element creation
